@@ -1,7 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/router/app_router.dart';
+import '../../../core/router/app_routes.dart';
 
 /// Affiché pour toute route inconnue.
 class NotFoundScreen extends StatelessWidget {

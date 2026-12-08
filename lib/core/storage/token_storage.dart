@@ -27,13 +27,22 @@ class AuthTokens {
   }
 
   bool get isRefreshExpired => DateTime.now().isAfter(refreshExpiresAt);
+
+  /// Vrai si l'access token expire dans moins de [margin] : on le rafraîchit avant d'appeler l'API.
+  bool isAccessExpiringWithin(Duration margin) =>
+      DateTime.now().add(margin).isAfter(accessExpiresAt);
 }
 
 /// Stockage chiffré des tokens (Keystore sur Android, Credential Manager sur Windows).
+///
+/// Garde aussi une copie en mémoire pour ne pas relire le stockage chiffré à chaque requête.
 class TokenStorage {
   TokenStorage(this._storage);
 
   final FlutterSecureStorage _storage;
+
+  AuthTokens? _cache;
+  bool _loaded = false;
 
   static const _accessTokenKey = 'access_token';
   static const _refreshTokenKey = 'refresh_token';
@@ -41,6 +50,8 @@ class TokenStorage {
   static const _refreshExpiresAtKey = 'refresh_expires_at';
 
   Future<void> save(AuthTokens tokens) async {
+    _cache = tokens;
+    _loaded = true;
     await _storage.write(key: _accessTokenKey, value: tokens.accessToken);
     await _storage.write(key: _refreshTokenKey, value: tokens.refreshToken);
     await _storage.write(key: _accessExpiresAtKey, value: tokens.accessExpiresAt.toIso8601String());
@@ -49,23 +60,31 @@ class TokenStorage {
 
   /// Renvoie null si aucune session complète n'est enregistrée.
   Future<AuthTokens?> read() async {
+    if (_loaded) return _cache;
+
     final values = await _storage.readAll();
     final access = values[_accessTokenKey];
     final refresh = values[_refreshTokenKey];
     final accessExpiresAt = DateTime.tryParse(values[_accessExpiresAtKey] ?? '');
     final refreshExpiresAt = DateTime.tryParse(values[_refreshExpiresAtKey] ?? '');
+
+    _loaded = true;
     if (access == null || refresh == null || accessExpiresAt == null || refreshExpiresAt == null) {
-      return null;
+      _cache = null;
+    } else {
+      _cache = AuthTokens(
+        accessToken: access,
+        refreshToken: refresh,
+        accessExpiresAt: accessExpiresAt,
+        refreshExpiresAt: refreshExpiresAt,
+      );
     }
-    return AuthTokens(
-      accessToken: access,
-      refreshToken: refresh,
-      accessExpiresAt: accessExpiresAt,
-      refreshExpiresAt: refreshExpiresAt,
-    );
+    return _cache;
   }
 
   Future<void> clear() async {
+    _cache = null;
+    _loaded = true;
     await _storage.delete(key: _accessTokenKey);
     await _storage.delete(key: _refreshTokenKey);
     await _storage.delete(key: _accessExpiresAtKey);
